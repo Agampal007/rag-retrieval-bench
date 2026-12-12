@@ -147,10 +147,30 @@ class DenseRetriever:
         return self._embed(queries) @ self._docs.T
 
 
-class SentenceTransformerRetriever(DenseRetriever):
-    """DenseRetriever backed by a sentence-transformers model (pip install sentence-transformers)."""
+# Text that each model's authors say to put before queries and passages for retrieval. A model not
+# listed here gets no prefix.
+RETRIEVAL_PREFIXES: dict[str, tuple[str, str]] = {
+    "BAAI/bge-small-en-v1.5": ("Represent this sentence for searching relevant passages: ", ""),
+    "BAAI/bge-base-en-v1.5": ("Represent this sentence for searching relevant passages: ", ""),
+    "intfloat/e5-base-v2": ("query: ", "passage: "),
+    "intfloat/e5-small-v2": ("query: ", "passage: "),
+}
 
-    def __init__(self, model_name: str = "sentence-transformers/all-MiniLM-L6-v2", batch_size: int = 64):
+
+class SentenceTransformerRetriever(DenseRetriever):
+    """DenseRetriever backed by a sentence-transformers model (pip install sentence-transformers).
+
+    Queries and documents get the model's retrieval prefixes from `RETRIEVAL_PREFIXES` unless
+    `query_prefix` or `doc_prefix` is given.
+    """
+
+    def __init__(
+        self,
+        model_name: str = "sentence-transformers/all-MiniLM-L6-v2",
+        batch_size: int = 64,
+        query_prefix: str | None = None,
+        doc_prefix: str | None = None,
+    ):
         try:
             from sentence_transformers import SentenceTransformer
         except ImportError as error:
@@ -158,11 +178,20 @@ class SentenceTransformerRetriever(DenseRetriever):
                 "SentenceTransformerRetriever needs the optional dependency: pip install sentence-transformers"
             ) from error
         model = SentenceTransformer(model_name)
+        default_query, default_doc = RETRIEVAL_PREFIXES.get(model_name, ("", ""))
+        self.query_prefix = default_query if query_prefix is None else query_prefix
+        self.doc_prefix = default_doc if doc_prefix is None else doc_prefix
 
         def encode(texts: list[str]) -> np.ndarray:
             return model.encode(texts, batch_size=batch_size, show_progress_bar=False, convert_to_numpy=True)
 
         super().__init__(encode, name=model_name.split("/")[-1])
+
+    def fit(self, docs: list[str]) -> None:
+        super().fit([self.doc_prefix + d for d in docs])
+
+    def score(self, queries: list[str]) -> np.ndarray:
+        return super().score([self.query_prefix + q for q in queries])
 
 
 class ScoreFusion:
