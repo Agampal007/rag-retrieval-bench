@@ -3,7 +3,7 @@ import json
 import numpy as np
 import pytest
 
-from ragbench.beir import load_beir, rank_all, relevant_ranks, summarize_multi
+from ragbench.beir import load_beir, ndcg_per_query, paired_bootstrap, rank_all, relevant_ranks, summarize_multi
 from ragbench.retrievers import BM25Retriever
 
 
@@ -52,3 +52,18 @@ def test_rank_all_with_bm25(beir_dir):
     ranks = rank_all(bm25, data)
     assert ranks[1].tolist() == [1]
     assert summarize_multi(ranks)["Success@1"] == 1.0
+
+
+def test_ndcg_per_query_averages_to_the_summary():
+    ranks = [np.array([1]), np.array([2, 11]), np.array([30])]
+    per_query = ndcg_per_query(ranks)
+    assert per_query[0] == 1.0 and per_query[2] == 0.0
+    assert per_query.mean() == pytest.approx(summarize_multi(ranks)["nDCG@10"])
+
+
+def test_paired_bootstrap_uses_the_pairing():
+    hard_and_easy = np.tile([0.0, 1.0], 100)
+    mean, low, high = paired_bootstrap(hard_and_easy + 0.1, hard_and_easy)
+    assert (mean, low, high) == pytest.approx((0.1, 0.1, 0.1))  # every query improved by the same amount
+    mean, low, high = paired_bootstrap(hard_and_easy, hard_and_easy[::-1])
+    assert mean == 0 and low < 0 < high

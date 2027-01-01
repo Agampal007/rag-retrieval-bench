@@ -62,18 +62,33 @@ def relevant_ranks(scores: np.ndarray, relevant: list[np.ndarray]) -> list[np.nd
     return out
 
 
+def ndcg_per_query(ranks: list[np.ndarray], k: int = 10) -> np.ndarray:
+    """nDCG@k of each query with binary relevance, from the ranks of its relevant documents."""
+    out = []
+    for r in ranks:
+        dcg = float(np.sum(1.0 / np.log2(r[r <= k] + 1.0)))
+        ideal = float(np.sum(1.0 / np.log2(np.arange(1, min(len(r), k) + 1) + 1.0)))
+        out.append(dcg / ideal)
+    return np.asarray(out)
+
+
+def paired_bootstrap(
+    a: np.ndarray, b: np.ndarray, resamples: int = 10_000, seed: int = 0
+) -> tuple[float, float, float]:
+    """Mean of a - b over the same queries, with a 95% percentile-bootstrap interval."""
+    diff = np.asarray(a, dtype=np.float64) - np.asarray(b, dtype=np.float64)
+    picks = np.random.default_rng(seed).integers(0, len(diff), size=(resamples, len(diff)))
+    low, high = np.percentile(diff[picks].mean(axis=1), [2.5, 97.5])
+    return float(diff.mean()), float(low), float(high)
+
+
 def summarize_multi(ranks: list[np.ndarray], ks: tuple[int, ...] = (1, 10)) -> dict[str, float]:
     out = {}
     for k in ks:
         out[f"Success@{k}"] = float(np.mean([r[0] <= k for r in ranks]))
     out["Recall@10"] = float(np.mean([(r <= 10).mean() for r in ranks]))
     out["MRR@10"] = float(np.mean([1.0 / r[0] if r[0] <= 10 else 0.0 for r in ranks]))
-    ndcg = []
-    for r in ranks:
-        dcg = float(np.sum(1.0 / np.log2(r[r <= 10] + 1.0)))
-        ideal = float(np.sum(1.0 / np.log2(np.arange(1, min(len(r), 10) + 1) + 1.0)))
-        ndcg.append(dcg / ideal)
-    out["nDCG@10"] = float(np.mean(ndcg))
+    out["nDCG@10"] = float(ndcg_per_query(ranks).mean())
     return out
 
 

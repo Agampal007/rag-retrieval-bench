@@ -53,6 +53,10 @@ def top1_titles(retriever, corpus, queries, batch_size: int = 500) -> np.ndarray
     return np.concatenate(out)
 
 
+def to_markdown(table: pd.DataFrame) -> str:
+    return df_to_markdown(table.astype(object).where(table.notna(), ""))
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--data", default="data/dev-v1.1.json", type=Path)
@@ -99,7 +103,7 @@ def main() -> None:
         before, _ = rank_gold(first, queries.texts, queries.gold)
         same_article = top1_titles(first, corpus, queries) == gold_titles
         ceiling = float((before[test] <= DEPTH).mean())
-        rerank_rows.append(row(first.name, before, test, **{f"Recall@{DEPTH}": ceiling, "ms/query": 0.0}))
+        rerank_rows.append(row(first.name, before, test, **{f"Recall@{DEPTH}": ceiling}))
         for ce_name, scorer in scorers.items():
             reranker = Reranker(first, scorer, DEPTH, name=f"  + {ce_name.split('/')[-1]}")
             reranker.fit(corpus.texts)
@@ -135,7 +139,7 @@ def main() -> None:
     rerank_table.to_csv(args.out / "rerank.csv", index=False)
     miss_table.to_csv(args.out / "rerank_misses.csv", index=False)
     (args.out / "embeddings_heldout.md").write_text(
-        header + "\n\n" + df_to_markdown(embed_table) + "\n", encoding="utf-8"
+        header + "\n\n" + to_markdown(embed_table) + "\n", encoding="utf-8"
     )
     report = "\n".join(
         [
@@ -143,7 +147,7 @@ def main() -> None:
             "",
             f"## Reranking the top {DEPTH}",
             "",
-            df_to_markdown(rerank_table),
+            to_markdown(rerank_table),
             "",
             "## What reranking does to the first stage's Recall@1 misses",
             "",
@@ -151,7 +155,7 @@ def main() -> None:
         ]
     )
     (args.out / "rerank.md").write_text(report + "\n", encoding="utf-8")
-    print(df_to_markdown(embed_table))
+    print(to_markdown(embed_table))
     print()
     print(report)
 

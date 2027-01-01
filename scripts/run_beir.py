@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from ragbench.beir import load_beir, rank_all, summarize_multi
+from ragbench.beir import load_beir, ndcg_per_query, paired_bootstrap, rank_all, summarize_multi
 from ragbench.rerank import Reranker, cross_encoder
 from ragbench.retrievers import BM25Retriever, ScoreFusion, SentenceTransformerRetriever
 from ragbench.run import df_to_markdown
@@ -38,40 +38,43 @@ def main() -> None:
     choices = json.loads(args.choices.read_text(encoding="utf-8"))
     rows = []
 
-    def measure(retriever, label=None):
+    def measure(retriever, label=None, against=None):
+        """Adds a row; `against` is the per-query nDCG@10 this retriever is compared with."""
         retriever.fit(data.docs)
         ranks = rank_all(retriever, data)
-        rows.append({"Retriever": label or retriever.name, **summarize_multi(ranks)})
-        return ranks
+        ndcg = ndcg_per_query(ranks)
+        change = "{:+.3f} ({:+.3f} to {:+.3f})".format(*paired_bootstrap(ndcg, against)) if against is not None else ""
+        rows.append({"Retriever": label or retriever.name, **summarize_multi(ranks), "Change in nDCG@10": change})
+        return ndcg
 
-    measure(BM25Retriever())
+    bm25 = measure(BM25Retriever())
+    fused_ndcg = {}
     dense = {}
     for model_name, weight in choices["weights"].items():
         dense[model_name] = SentenceTransformerRetriever(model_name)
-        measure(dense[model_name])
+        measure(dense[model_name], against=bm25)
         fused = ScoreFusion([BM25Retriever(), dense[model_name]], [1.0, weight])
-        measure(fused, f"BM25 + {dense[model_name].name}, fusion x{weight:g} (weight from SQuAD)")
+        label = f"BM25 + {dense[model_name].name}, fusion x{weight:g} (weight from SQuAD)"
+        fused_ndcg[model_name] = measure(fused, label, against=bm25)
 
     best = choices["best_model"]
-    first_stages = [
-        BM25Retriever(),
-        ScoreFusion(
-            [BM25Retriever(), dense[best]],
-            [1.0, choices["weights"][best]],
-            name=f"BM25 + {dense[best].name} x{choices['weights'][best]:g}",
-        ),
-    ]
-    for first in first_stages:
+    fused_best = ScoreFusion(
+        [BM25Retriever(), dense[best]],
+        [1.0, choices["weights"][best]],
+        name=f"BM25 + {dense[best].name} x{choices['weights'][best]:g}",
+    )
+    for first, first_ndcg in ((BM25Retriever(), bm25), (fused_best, fused_ndcg[best])):
         for ce_name in CROSS_ENCODERS:
             reranker = Reranker(first, cross_encoder(ce_name), DEPTH)
-            measure(reranker, f"{first.name} -> {ce_name.split('/')[-1]}, top {DEPTH}")
+            measure(reranker, f"{first.name} -> {ce_name.split('/')[-1]}, top {DEPTH}", against=first_ndcg)
 
     table = pd.DataFrame(rows)
     note = (
         f"BEIR SciFact test split: {len(data.queries)} queries over {len(data.docs):,} abstracts, "
         f"{sum(len(r) for r in data.relevant) / len(data.relevant):.2f} relevant abstracts per query on "
         "average. nDCG@10 is BEIR's headline metric; Success@k means at least one relevant abstract in the "
-        "top k."
+        "top k. The last column is the paired difference from BM25, or for a reranker from its first stage, "
+        "with a 95% bootstrap interval over queries."
     )
     args.out.mkdir(parents=True, exist_ok=True)
     table.to_csv(args.out / "beir_scifact.csv", index=False)
