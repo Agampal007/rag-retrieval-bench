@@ -1,0 +1,7 @@
+First stage,Reranker,"misses, same article","fixed, same article","misses, other article","fixed, other article",new misses
+BM25,ms-marco-MiniLM-L6-v2,1026,0.5730994152046783,325,0.563076923076923,163
+BM25,bge-reranker-base,1026,0.39278752436647174,325,0.37538461538461537,1257
+BM25 + all-MiniLM-L6-v2 x2,ms-marco-MiniLM-L6-v2,921,0.5385450597176982,196,0.5153061224489796,169
+BM25 + all-MiniLM-L6-v2 x2,bge-reranker-base,921,0.30727470141150925,196,0.20918367346938777,1665
+BM25 + e5-base-v2 x6,ms-marco-MiniLM-L6-v2,789,0.4664131812420786,129,0.3953488372093023,183
+BM25 + e5-base-v2 x6,bge-reranker-base,789,0.2902408111533587,129,0.12403100775193798,1845

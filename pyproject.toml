@@ -20,6 +20,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8"]
 dense = ["sentence-transformers>=3"]
+beir = ["huggingface_hub>=0.20", "pyarrow>=14"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
